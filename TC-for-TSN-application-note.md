@@ -139,7 +139,7 @@ For the taprio qdisc configuration there are 8 arguments. The first two belong t
 
 In contrast, we must set a priority queue qdisc on all queues before setting the cbs qdisc, since it will only work on a specified queue. As a preamble, the speed of the network card is reduced. Since every parameter of the CBS qdisc depends on this speed, in order to be able to create congestion on the CBS driven queue its output speed must be lowered. Then the priority queue is configured. Here the parameters are the same, but one, as the ones used in TAS. The paramater left, *hw*, means if there will be hardware offload. This feature is NIC dependent. For the CBS qdisc configuration, the [man page](https://man7.org/linux/man-pages/man8/tc-cbs.8.html) is a great reference and is cited below:
 
-***idleslope:** 
+* **idleslope:** 
     Idleslope is the rate of credits that is accumulated (in
     kilobits per second) when there is at least one packet
     waiting for transmission.  Packets are transmitted when
@@ -237,7 +237,7 @@ sudo chown root rawpackets
 sudo tcpdump -r rawpackets > packetdata
 cut -b 1-16,51-54 packetdata > parsedpacketdata
 ````
-The first script will generate as packets as fast as it can alternating between ports 7777 and 6666 and it will be up to the bridge to schedule them correctly. The receiver will listen for packets incoming using those ports and register the arrival timestamps and dumped them into a parsed file. Then using python or matlab, the dumps can be analyzed. The configuration results in the following:
+The first script will generate as packets as fast as it can alternating between ports 7777 and 6666 and it will be up to the bridge to schedule them correctly. The receiver will listen for packets incoming using those ports and register the arrival timestamps and dumped them into a parsed file. Then using python or MATLAB, the dumps can be analyzed. The configuration results in the following:
 
 
 <p align="center">
@@ -245,4 +245,35 @@ The first script will generate as packets as fast as it can alternating between 
     src="https://github.com/torressantiago/TSNOverP4/blob/main/Doc/Figure_2.svg"
   >
 </p>
-In the figure above is shown the expected behavior. We can also extract that the added overhead by tc is 650us. We must remember that tc runs on Linux which doesn't come by default with a Real-Time Kernel, meaning that we can't expect tc to be interrupted at a precise time to schedule traffic or to end a time slot. We also observe no presence of a guard band. This is normal behavior since it is not implemented in tc. Finally, we observe that the TAS period of 0.1 ms is not respected. We have to consider that the timestamps are obtained on the receiving end and not at the switch level. This means that we must consider the delay it takes the packet to go from the switch to the host. On average, for this implementation, the delay was 1.38 ms which means the added time to each TAS period is 2.72 instead of 4.1 which is what is shown in the graph.
+In the figure above is shown the expected behavior. We can also extract that the added overhead by tc is 650us. We must remember that tc runs on Linux which doesn't come by default with a Real-Time Kernel, meaning that we can't expect tc to be interrupted at a precise time to schedule traffic or to end a time slot. We also observe no presence of a guard band. This is normal behavior since it is not implemented in tc. Finally, we observe that the TAS period of 0.1 ms is not respected. We have to consider that the timestamps are obtained on the receiving end and not at the switch level. This means that we must consider the delay it takes the packet to go from the switch to the host. On average, for this implementation, the delay was 1.38 ms which means the added time to each TAS period is 2.72 ms instead of 4.1 ms which is what is shown in the graph. Still this overhead is not negligible and must be considered when implementing a solution of this kind. 
+
+## CBS
+### Emitter
+```bash
+#!/bin/bash
+# send
+HOST=192.168.0.200 # change with the respective port to be used as egress on bridge
+DEST=192.168.0.100
+PORTPRI0=7777
+PORTPRI1=6666
+
+THREADS=10
+
+iperf3 -c $HOST -B $DEST -p $PORTPRI0 -t 300 --parallel $THREADS --udp -J > sendoutput.json
+#iperf3 -c 192.168.0.200 -B 192.168.0.100 -p 7777 -t 60 --parallel 100 --udp
+```
+### Receiver
+```bash
+#!/bin/bash
+PORTPRI0=7777
+iperf3 -s -p $PORTPRI0 -J > packetdata.json
+echo `jq . packetdata.json` > packetdata_formatted.json
+```
+
+In contrast to what was done to test TAS performance, iperf3 was used this time around. Since the goal is to saturate the CBS driven queue, iperf3 is perfect since it allows seamless generation of concurrent traffic on the same destination port. An iperf3 listener is set on the reception side and both sent and received data is captured into a json file. Those files can be then parsed using python or MATLAB to plot the results.
+<p align="center">
+  <img 
+    src="https://github.com/torressantiago/TSNOverP4/blob/main/Doc/Figure_1.svg"
+  >
+</p>
+Even though the time constrained data was throttled, we observe the behavior expected. Whenever the shaper has run out of credits, the throughput goes down to zero up until it accumulates sufficient credit to be able to send again. 
