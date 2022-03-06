@@ -1,3 +1,4 @@
+# Setting up the test bed
 [Traffic Control](https://man7.org/linux/man-pages/man8/tc.8.html) is a Linux package programmed to operate on the application layer. Although tc comes with a wide array of implementations in terms of QoS implementation, in this application note we will be focusing on the TSN aspects of it. For the test bed, three computers running Linux are deployed in the following configuration:
 <p align="center">
   <img 
@@ -135,3 +136,115 @@ else
 fi
 ```
 For the taprio qdisc configuration there are 8 arguments. The first two belong to the generic qdisc configuration and the rest to the taprio configuration in specific. To configure the qdisc, the target interface must be specified as well as a unique ID. For the taprio configuration, we begin by specifying the number of priorities to be used. By default, tc is able to configure up to 16 queues, although as stated previously, at least 8 are necessary for the configuration to work. That means that there can be up to 16 priorities, nevertheless, a lower number of queues can be specified if we want to map a specific priority to multiple queues. That is what is done in the second argument, for each of the 16 queues (even if they're non existent), a priority is mapped. Then using the same model from the iptables (*FROM:TO*), the priorities are specified for each queue. *base-time* specifies the start time of the schedule. If the specified time is in the past, the schedule starts as soon as possible, aligning the start cycle specified by the GCL. *sched-entry* defines one entry in the cycle, which is executed in order. Each entry has the format: |CMD|GATE|MASK INTERVAL|. CMD defines the command that is executed for each interval, the commands defined are “S”: SetGates, which defines that the traffic classes defined in GATE MASK will be open for this interval “H”: Set-And-Hold-MAC, has the same meaning as SetGates, with the addition that preemption is disabled during this interval; “R”: Set-And-Release-MAC, has the same meaning as SetGates, with the addition that preemption is enabled during this interval; GATE MASK defines to which traffic classes the command is applied, specified as a bit mask, with bit 0 referring to traffic class 0 (TC 0) and bit N to traffic class N (TC N). INTERVAL defines the duration of each interval in nanoseconds. Here we have defined a time constrained queue that lasts 80 ms and a Best Effort queue that lasts 20 ms.
+
+In contrast, we must set a priority queue qdisc on all queues before setting the cbs qdisc, since it will only work on a specified queue. As a preamble, the speed of the network card is reduced. Since every parameter of the CBS qdisc depends on this speed, in order to be able to create congestion on the CBS driven queue its output speed must be lowered. Then the priority queue is configured. Here the parameters are the same, but one, as the ones used in TAS. The paramater left, *hw*, means if there will be hardware offload. This feature is NIC dependent. For the CBS qdisc configuration, the [man page](https://man7.org/linux/man-pages/man8/tc-cbs.8.html) is a great reference and is cited below:
+
+***idleslope:** 
+    Idleslope is the rate of credits that is accumulated (in
+    kilobits per second) when there is at least one packet
+    waiting for transmission.  Packets are transmitted when
+    the current value of credits is equal or greater than
+    zero. When there is no packet to be transmitted the amount
+    of credits is set to zero. This is the main tunable of the
+    CBS algorithm and represents the bandwidth that will be
+    consumed.  Note that when calculating idleslope, the
+    entire packet size must be considered, including headers
+    from all layers (i.e. MAC framing and any overhead from
+    the physical layer), as described by IEEE 802.1Q-2014
+    section 34.4.
+
+    As an example, for an ethernet frame carrying 284 bytes of
+    payload, and with no VLAN tags, you must add 14 bytes for
+    the Ethernet headers, 4 bytes for the Frame check sequence
+    (CRC), and 20 bytes for the L1 overhead: 12 bytes of
+    interpacket gap, 7 bytes of preamble and 1 byte of start
+    of frame delimiter. That results in 322 bytes for the
+    total packet size, which is then used for calculating the
+    idleslope.
+
+* **sendslope:** 
+    Sendslope is the rate of credits that is depleted (it
+    should be a negative number of kilobits per second) when a
+    transmission is occurring. It can be calculated as
+    follows, (IEEE 802.1Q-2014 Section 8.6.8.2 item g):
+
+    sendslope = idleslope - port_transmit_rate
+
+* **hicredit:** 
+    Hicredit defines the maximum amount of credits (in bytes)
+    that can be accumulated. Hicredit depends on the
+    characteristics of interfering traffic,
+    'max_interference_size' is the maximum size of any burst
+    of traffic that can delay the transmission of a frame that
+    is available for transmission for this traffic class,
+    (IEEE 802.1Q-2014 Annex L, Equation L-3):
+
+    hicredit = max_interference_size * (idleslope /
+    port_transmit_rate)
+
+* **locredit:** 
+    Locredit is the minimum amount of credits that can be
+    reached. It is a function of the traffic flowing through
+    this qdisc (IEEE 802.1Q-2014 Annex L, Equation L-2):
+
+    locredit = max_frame_size * (sendslope /
+    port_transmit_rate)
+
+* **offload:** 
+    When offload is 1, cbs(8) will try to configure the
+    network interface so the CBS algorithm runs in the
+    controller. The default is 0.
+
+# Results
+After implementing the different qdiscs, a testing mechanism must be put in place. Below are proposed ways of doing so by using prepackaged software such as tcpdump, iperf3 and netcat. Nevertheless, these all work on the application layer. If your implementation requires staying on L2, you might be better off writing to the interfaces yourself using raw sockets.
+
+## TAS testing mechanism
+Emitter
+----
+````bash
+#!/bin/bash
+# send
+HOST=192.168.0.200 # change with the respective port to be used as egress on bridge
+PORTPRI0=7777
+PORTPRI1=6666
+
+i=0
+
+echo "Sending to: $HOST"
+
+while [[ $i -le 1000 ]]
+do
+    if [[ $(($i % 2)) -eq 0 ]]
+    then
+        # echo $i
+        # echo $(($i % 2))
+        echo "Message on port: $PORTPRI0 @date `date +%T.%6N`"
+        echo "TAS" |nc -4u -w0 $HOST $PORTPRI0
+    else
+        # echo $i
+        echo "Message on port: $PORTPRI1 @date `date +%T.%6N`"
+        echo "TAS" |nc -4u -w0 $HOST $PORTPRI1
+    fi
+    let i++
+done
+````
+Receiver
+----
+````bash
+#!/bin/bash
+
+# Capture packets
+sudo tcpdump -w rawpackets -i enp2s0f0 port '(7777 or 6666)'
+sudo chown root rawpackets
+sudo tcpdump -r rawpackets > packetdata
+cut -b 1-16,51-54 packetdata > parsedpacketdata
+````
+The first script will generate as packets as fast as it can alternating between ports 7777 and 6666 and it will be up to the bridge to schedule them correctly. The receiver will listen for packets incoming using those ports and register the arrival timestamps and dumped them into a parsed file. Then using python or matlab, the dumps can be analyzed. The configuration results in the following:
+
+
+<p align="center">
+  <img 
+    src="https://github.com/torressantiago/TSNOverP4/blob/main/Doc/Figure_1.svg"
+  >
+</p>
+In the figure above is shown the expected behavior. We can also extract that the added overhead by tc is 650us. We must remember that tc runs on Linux which doesn't come by default with a Real-Time Kernel, meaning that we can't expect tc to be interrupted at a precise time to schedule traffic or to end a time slot. We also observe no presence of a guard band. This is normal behavior since it is not implemented in tc. Finally, we observe that the TAS period of 0.1 ms is not respected. We have to consider that the timestamps are obtained on the receiving end and not at the switch level. This means that we must consider the delay it takes the packet to go from the switch to the host. On average, for this implementation, the delay was 1.38 ms which means the added time to each TAS period is 2.72 instead of 4.1 which is what is shown in the graph.
