@@ -199,8 +199,7 @@ In contrast, we must set a priority queue qdisc on all queues before setting the
 After implementing the different qdiscs, a testing mechanism must be put in place. Below are proposed ways of doing so by using prepackaged software such as tcpdump, iperf3 and netcat. Nevertheless, these all work on the application layer. If your implementation requires staying on L2, you might be better off writing to the interfaces yourself using raw sockets.
 
 ## TAS testing mechanism
-Emitter
-----
+### Emitter
 ````bash
 #!/bin/bash
 # send
@@ -228,8 +227,7 @@ do
     let i++
 done
 ````
-Receiver
-----
+### Receiver
 ````bash
 #!/bin/bash
 
