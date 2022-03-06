@@ -192,11 +192,14 @@ $ mv <your p4 code> EthernetSwitch.p4
 $ mv <your json model> s#.json # Change the "#" by the switch number. It should start at 1 and increment each time by 1.
 $ cp <your p4 code> /<the root directory where the repo was cloned>/TSNOverP4/EthernetSwitch/
 $ cp s#.json /<the root directory where the repo was cloned>/TSNOverP4/EthernetSwitch/pod-topo/
-$ cd /<the root directory where the repo was cloned>/TSNOverP4/EthernetSwitch/
 ```
 Now it is important to define the mininet topology in order for the API to launch the correct network. For this modify the `topology.json` file found under `TSNOverP4/EthernetSwitch/pod-topo/` so that it matches the desired network.
 
-Finally, you can co
+Finally, you can compile and run your code in the following manner:
+```bash
+$ cd /<the root directory where the repo was cloned>/TSNOverP4/EthernetSwitch/
+$ make run
+```
 
 Up until this point, a mininet CLI will take over the terminal. From there, you should be able to launch the hosts terminals.
 
@@ -205,4 +208,87 @@ mininet> xterm h1
 mininet> xterm h3
 ```
 
-Where in 
+Where in h1's terminal a raw socket can be used to send information with and without the VLAN TAG. On the other side of the switch, at h3, Wireshark can be used to analyze if the switch is indeed dropping or switching the frames in the way specified by the state machine.
+
+A raw socket implementation in python is proposed below.
+```python
+#!/usr/bin/python2
+from socket import socket, AF_PACKET, SOCK_RAW
+import sys
+# Source and destination address configuration
+if len(sys.argv) > 1:
+    if sys.argv[1] == "correct":
+        # H1 - H3
+        src_addr="\x08\x00\x00\x00\x01\x11"
+        dst_addr="\x08\x00\x00\x00\x03\x33"
+
+        # 0x8100 = VLAN
+        ethertype="\x81\x00"
+
+    elif sys.argv[1] == "incorrect_ethertype":
+        # H1 - H3
+        src_addr="\x08\x00\x00\x00\x01\x11"
+        dst_addr="\x08\x00\x00\x00\x03\x33"
+
+        # 0x0800 = IPv4
+        ethertype="\x08\x00"
+
+    elif sys.argv[1] == "incorrect_dst_addr":
+        # H1 - H3
+        src_addr="\x08\x00\x00\x00\x01\x11"
+        dst_addr="\x08\x00\x00\x00\x04\x44"
+
+        # 0x0800 = IPv4
+        ethertype="\x81\x00"
+
+    elif sys.argv[1] == "incorrect_src_addr":
+        # H1 - H3
+        src_addr="\x08\x00\x00\x00\x04\x44"
+        dst_addr="\x08\x00\x00\x00\x03\x33"
+
+        # 0x0800 = IPv4
+        ethertype="\x81\x00"
+
+    elif sys.argv[1] == "help":
+        print("correct - sends correct source @, destination @ and ethertype. \
+            \nincorrect_etherype - sends incorrect ethertype, but correct source and destination @. \
+            \nincorrect_dst_addr - sends incorrect destination @, but correct source address and ethertype. \
+            \nincorrect_src_addr - sends incorrect source @, but correct destination @ and ethertype.")
+        sys.exit()
+
+    else:
+        # H1 - H3
+        src_addr="\x08\x00\x00\x00\x01\x11"
+        dst_addr="\x08\x00\x00\x00\x03\x33"
+
+        # 0x8100 = VLAN
+        ethertype="\x81\x00"
+
+else:
+    # H1 - H3
+    src_addr="\x08\x00\x00\x00\x01\x11"
+    dst_addr="\x08\x00\x00\x00\x03\x33"
+
+    # 0x8100 = VLAN
+    ethertype="\x81\x00"
+
+# raw socket on eth0
+s = socket(AF_PACKET, SOCK_RAW)
+s.bind(("eth0", 0))
+
+# payload = string of 1000 '*'
+payload=("*"*1000)
+
+# no checksum = 0x00000000
+checksum="\x00\x00\x00\x00"
+
+
+
+frame = dst_addr+src_addr+ethertype+payload+checksum
+print(dst_addr,src_addr,ethertype,payload,checksum)
+
+s.send(frame)
+
+s.close()
+```
+This script takes as argument five possible strings: "correct", that will send an ethernet frame with VLAN TAG as ethertype, "incorrect_ethertype" that sends incorrect ethertype, but correct source and destination address, "incorrect_dst_addr" that sends incorrect destination address, but correct source address and ethertype, "incorrect_src_addr" that sends incorrect source address, but correct destination addres and ethertype and "help" which describes the different possible arguments. 
