@@ -244,7 +244,7 @@ The first script will generate as packets as fast as it can alternating between 
 
 <p align="center">
   <img 
-    src="https://github.com/torressantiago/TSNOverP4/blob/main/Doc/Figure_1.svg"
+    src="https://github.com/torressantiago/TSNOverP4/blob/main/Doc/Figure_2.svg"
   >
 </p>
 In the figure above is shown the expected behavior. We can also extract that the added overhead by tc is 650us. We must remember that tc runs on Linux which doesn't come by default with a Real-Time Kernel, meaning that we can't expect tc to be interrupted at a precise time to schedule traffic or to end a time slot. We also observe no presence of a guard band. This is normal behavior since it is not implemented in tc. Finally, we observe that the TAS period of 0.1 ms is not respected. We have to consider that the timestamps are obtained on the receiving end and not at the switch level. This means that we must consider the delay it takes the packet to go from the switch to the host. On average, for this implementation, the delay was 1.38 ms which means the added time to each TAS period is 2.72 instead of 4.1 which is what is shown in the graph.
