@@ -8,7 +8,7 @@
   >
 </p>
 
-In the picture above the computer acting as a switch will be configured as a bridge so that it can have switch functionalities on the ports included in the bridged network interface. In the original setup an Intel I210 based NIC but can be setup on any NIC that has at least 8 queues available. A quick way to check if the NIC available is compatible with this implementation is to use ethtool.
+In the picture above the computer acting as a switch will be configured as a bridge so that it can have switch functionalities on the ports included in the bridged network interface. In the original setup an Intel I210 based NIC is used, but this setup cab be done on any interface that has at least 8 queues available. A quick way to check if the interface is compatible with this implementation would be to use ethtool.
 ```
 # ethtool -l enp2s0f1# enp2s0f1 is the interface on br0 that is connected to Host2
 Channel parameters for enp2s0f1:
@@ -23,9 +23,9 @@ TX:             0
 Other:          0
 Combined:       8
 ```
-You could run into a configuration where some of the queues are already in use. Then you would have to check if those queues can be remapped or are preset to rx and tx, in which case you would be out of luck.
+Its important to note that you could run into a configuration where some of the queues are already in use. Then you would have to check if those queues can be remapped or are preset to rx and tx, in which case you would be out of luck.
 
-Once you've checked the compatibility of your card, the bridge can be set up in the configuration shown above.
+Once you've checked the compatibility of your card, the bridge can be set up using the configuration shown above.
 ```bash
 #!/bin/sh
 
@@ -53,11 +53,11 @@ fi
 ```
 The script shown above configures the bridge and sets the interfaces in promiscuous mode so that traffic can be parsed and the match+action rules can take place. It first checks the presence of a bridge with the same name assigned, this works as a try statement. Then, it will configure the interfaces to be part of the bridge. Finally, the bridge is set up. 
 
-The next step is to configure said queues to behave according to 801.1Qav and 801.1Qbv. Because tc works on the application layer, it cannot read the VLAN tag to determine the queue to which the packet belongs to. Instead, you must map the priority to ports at the bridge level. Using *iptables* this can be done either by modifying the packet to set the SKB's priority (the internal kernel data structure for managing packets) according to the VLAN tag or modifying it to set the priority according to the port used by the packet. One important consideration is that by doing this, the switch will no longer work at L2, but much higher in the application layer. This isn't intended for the production-side of TSN switches. 
+The next step is to configure said queues to behave according to 801.1Qav and 801.1Qbv. Because tc works on the application layer, it cannot read the VLAN tag to determine the queue to which the packet belongs to. Instead, you must map the priority to ports at the bridge level. Using *iptables* this can be done either by modifying the packet to set the SKB's priority (the internal kernel data structure for managing packets) according to the VLAN tag or modifying it to set the priority according to the port used by the packet. One important consideration is that by doing this, the switch will no longer work at L2 but, much higher, in the application layer. It goes without saying that this isn't intended for the production-side of TSN switches. 
 
 For simplicity, we have chosen to use ports 7777 and 6666 to map to priorities 0 and 1 respectively. These priorities will be mapped to specified queues later on. 
 
-To set the priority by the ports used, we can use the mangle table from *iptables* to modify the packet. The priority field of the SKB is set using the *-j CLASSIFY* with *–set-class FROM:TO*. As a remark, eventhough the class is set it will be up to the scheduler implemented in *tc* to assign the packet to a specified queue. The argument *-A POSTROUTING* appends a rule to the POSTROUTING chain, which is invoked after the forwarding decision. All this process is performed prior to the packets arrival to the qdisc (tc implementation of the QoS scheduler). Finally, we will be using UDP packets, since it mimics the behavior of what would be done at L2. These can be matched by the protocol argument *-p*, and the destination port by *-dport*. As an observation, for each traffic class, you need to set up a corresponding classifier rule.
+To set the priority by the ports used, we can use the mangle table from *iptables* to modify the packet. The priority field of the SKB is set using the *-j CLASSIFY* with *–set-class FROM:TO*. As a remark, eventhough the class is set, it will be up to the scheduler implemented in *tc* to assign the packet to a specified queue. The argument *-A POSTROUTING* appends a rule to the POSTROUTING chain, which is invoked after the forwarding decision. All this process is performed prior to the packets arrival to the qdisc (tc implementation of the QoS scheduler). Finally, we will be using UDP packets, since it mimics the behavior of what would be done at L2. These can be matched by the protocol argument *-p*, and the destination port by *-dport*. As an observation, for each traffic class, you need to set up a corresponding classifier rule.
 
 ```bash
 # -- Switching configuration --
@@ -74,7 +74,7 @@ sudo echo 1 > /proc/sys/net/bridge/bridge-nf-call-ip6tables
 ```
 In some cases, only setting the iptables rules is not sufficient and the kernel has to be updated. We do that with the modprobe command and writing to the respective file that manages said iptables in a bridge configuration. 
 
-If you're looking to use the VLAN tag instead, the same approach the following command has to replace the iptables rule in the above script.
+If you're looking to use the VLAN tag instead, the same approach can be used, where the following command has to replace the iptables rule in the above script.
 ```bash
 sudo ip link add link enp2s0f0 name eth0.5 type vlan id 5 egress-qos-map 2:2 3:3
 ```
@@ -137,7 +137,7 @@ fi
 ```
 For the taprio qdisc configuration there are 8 arguments. The first two belong to the generic qdisc configuration and the rest to the taprio configuration in specific. To configure the qdisc, the target interface must be specified as well as a unique ID. For the taprio configuration, we begin by specifying the number of priorities to be used. By default, tc is able to configure up to 16 queues, although as stated previously, at least 8 are necessary for the configuration to work. That means that there can be up to 16 priorities, nevertheless, a lower number of queues can be specified if we want to map a specific priority to multiple queues. That is what is done in the second argument, for each of the 16 queues (even if they're non existent), a priority is mapped. Then using the same model from the iptables (*FROM:TO*), the priorities are specified for each queue. *base-time* specifies the start time of the schedule. If the specified time is in the past, the schedule starts as soon as possible, aligning the start cycle specified by the GCL. *sched-entry* defines one entry in the cycle, which is executed in order. Each entry has the format: |CMD|GATE|MASK INTERVAL|. CMD defines the command that is executed for each interval, the commands defined are “S”: SetGates, which defines that the traffic classes defined in GATE MASK will be open for this interval “H”: Set-And-Hold-MAC, has the same meaning as SetGates, with the addition that preemption is disabled during this interval; “R”: Set-And-Release-MAC, has the same meaning as SetGates, with the addition that preemption is enabled during this interval; GATE MASK defines to which traffic classes the command is applied, specified as a bit mask, with bit 0 referring to traffic class 0 (TC 0) and bit N to traffic class N (TC N). INTERVAL defines the duration of each interval in nanoseconds. Here we have defined a time constrained queue that lasts 80 ms and a Best Effort queue that lasts 20 ms.
 
-In contrast, we must set a priority queue qdisc on all queues before setting the cbs qdisc, since it will only work on a specified queue. As a preamble, the speed of the network card is reduced. Since every parameter of the CBS qdisc depends on this speed, in order to be able to create congestion on the CBS driven queue its output speed must be lowered. Then the priority queue is configured. Here the parameters are the same, but one, as the ones used in TAS. The paramater left, *hw*, means if there will be hardware offload. This feature is NIC dependent. For the CBS qdisc configuration, the [man page](https://man7.org/linux/man-pages/man8/tc-cbs.8.html) is a great reference and is cited below:
+For cbs in contrast, a priority queue qdisc must be set prior to cbs configuration. As a preamble, the speed of the network card is reduced. This is made in order to be able to easily create congestion on the queue so that it can be tested out. Then, the priority queue is configured. Here the parameters are the same, but one, as the ones used in TAS but one, *hw*. The *hw* paramater indicates if there will be hardware offload, which is usually not the case unless the NIC used supports it. For the CBS qdisc configuration, the [man page](https://man7.org/linux/man-pages/man8/tc-cbs.8.html) is a great reference and is cited below:
 
 * **idleslope:** 
     Idleslope is the rate of credits that is accumulated (in
@@ -196,7 +196,7 @@ In contrast, we must set a priority queue qdisc on all queues before setting the
     controller. The default is 0.
 
 # Results
-After implementing the different qdiscs, a testing mechanism must be put in place. Below are proposed ways of doing so by using prepackaged software such as tcpdump, iperf3 and netcat. Nevertheless, these all work on the application layer. If your implementation requires staying on L2, you might be better off writing to the interfaces yourself using raw sockets.
+After implementing the different qdiscs, a testing mechanism must be put in place. Below are proposed ways of doing so by using prepackaged software such as tcpdump, iperf3 and netcat. Nevertheless, these all work on the application layer. If your implementation requires staying on L2, you might be better off writing code for the interfaces yourself using raw sockets.
 
 ## TAS testing mechanism
 ### Emitter
@@ -237,7 +237,7 @@ sudo chown root rawpackets
 sudo tcpdump -r rawpackets > packetdata
 cut -b 1-16,51-54 packetdata > parsedpacketdata
 ````
-The first script will generate as packets as fast as it can alternating between ports 7777 and 6666 and it will be up to the bridge to schedule them correctly. The receiver will listen for packets incoming using those ports and register the arrival timestamps and dumped them into a parsed file. Then using python or MATLAB, the dumps can be analyzed. The configuration results in the following:
+The first script will generate packets as fast as it can alternating between ports 7777 and 6666 and it will be up to the bridge to schedule them correctly. The receiver will listen for packets incoming using those ports and register the arrival timestamps and dumped them into a parsed file. Then using python or MATLAB, the dumps can be analyzed. The configuration results in the following:
 
 
 <p align="center">
