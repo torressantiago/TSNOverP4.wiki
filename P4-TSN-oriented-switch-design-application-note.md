@@ -1,13 +1,13 @@
 # Introduction
 P4 is an SDN language that allows the user to program the control plane as well as the data plane. Before P4, SDN API's like OpenFlow would only allow to program the control plane. This makes P4 an attractive solution if switch-side characteristics are needed to be soft in the network implementation. The use case of this application note is to design a P4 oriented switch that targets TSN applications. As stated in the [home page](https://github.com/torressantiago/TSNOverP4/wiki), the multi-target V1model doesn't allow to program the traffic manager, and therefore, a multi-target solution in P4 that targets TSN is impossible since shaping, synchronization and scheduling is not modular in the language. Nevertheless, an implementation of a software switch that offloads the traffic management abilities to other implementations such as *tc* is possible and is what is done in this application note.
 # P4 switch design
-A P4 switch must respect the pipeline shown below. In this pipeline, what is done with the packet is that it is received, parsed, as a preamble a match+action rule is done on the spot with the information immediately present on the arriving frame, then a buffer is put in place in case the user needs to modify the frame and directly afterwards a postamble match+action rule is applied. Once these steps have taken place, the frame will already have been assigned an output interface and an egress action of the frame is performed. 
+A P4 switch must respect the pipeline shown below. In this pipeline, the packet is received, parsed, as a preamble a match+action rule is done on the spot with the information immediately present on the arriving frame, then a buffer is put in place in case the user needs to modify the frame and directly afterwards a postamble match+action rule is applied. Once these steps have taken place, the frame will already have been assigned an output interface and an egress action of the frame is performed. 
 <p align="center">
   <img 
     src="https://github.com/torressantiago/TSNOverP4/blob/main/Doc/P4ForwardingModel.svg"
   >
 </p>
-The most simple way to model each block of this pipeline, in particular the match+action blocks is by a state diagram. For our implementation, since we only need to ensure that the ethertype of the frame corresponds to the VLAN TAG (0x8100), therefore the following state diagram is placed in the first match+action block of the pipeline.
+The most simple way to model each block of this pipeline, in particular the match+action blocks is by a state diagram. For our implementation, we only need to ensure that the ethertype of the frame corresponds to the VLAN TAG (0x8100). Therefore the following state diagram is placed in the first match+action block of the pipeline.
 
 <p align="center">
   <img 
@@ -19,9 +19,9 @@ The sequence is simple. Since TSN traffic is at most L2, we only need to parse e
 An implementation of such state diagram can be found [here](https://github.com/torressantiago/TSNOverP4/blob/main/EthernetSwitch/EthernetSwitch.p4).
 
 # Testing the switch
-The simplest way to test the switch is by downloading the official P4 VM which comes with all the dependencies needed to test the P4 implementation in a mininet network. The next option available is to install all the dependencies locally and install p4runtime, the P4 compiler locally. The whole process for both options is described in the official P4 tutorial [here](https://github.com/torressantiago/TSNOverP4/blob/main/EthernetSwitch/EthernetSwitch.p4).
+The simplest way to test the switch is by downloading the official P4 VM which comes with all the dependencies needed to test the P4 implementation in a mininet network. The next option available is to install all the dependencies locally and install p4runtime, the P4 compiler locally. The whole process for both options is described in the official P4 tutorial [here](https://github.com/torressantiago/TSNOverP4/blob/main/EthernetSwitch/EthernetSwitch.p4). Still the first solution is the preferred way of testing implementations and is what will be used in this application note. 
 
-Once the dependencies for compiling P4 are installed, a using the mininet's python API and P4Runtime, the network can be created and tested. First, a json must be specified so that the P4 code can match its defined tables with the actual network topology. An example of this file can be found below.
+Once the dependencies for compiling P4 are installed, using the mininet's python API and P4Runtime(P4's compiler and SDN Controller), the network can be created and tested. As a preamble, a json file must be specified so that the P4 code can match its defined tables with the actual network topology. An example of this file can be found below.
 ```json
 {
   "target": "bmv2",
@@ -182,9 +182,9 @@ print("Installed transit tunnel rule on %s" % ingress_sw.name)
 readTableRules(p4info_helper, s1)
 ```
 
-Since this is quite a tedious work. A makefile has been put in place in this repository so that you can test the code by only providing the P4 code as well as the switch descriptive json files.
+Since this is quite a tedious work, a MAKEFILE has been put in place in this repository so that you can test the code by only providing the P4 code, the switch descriptive json files and a the network topology to be tested inscribed in a json file.
 
-The process for testing your code would be the following.
+The process for testing your code would begin by moving your files to the right place.
 
 ```bash
 $ git clone https://github.com/torressantiago/TSNOverP4.git
@@ -201,7 +201,7 @@ $ cd /<the root directory where the repo was cloned>/TSNOverP4/EthernetSwitch/
 $ make run
 ```
 
-Up until this point, a mininet CLI will take over the terminal. From there, you should be able to launch the hosts terminals.
+Now, a mininet CLI will take over the terminal. From there, you should be able to launch the hosts terminals.
 
 ```bash
 mininet> xterm h1
